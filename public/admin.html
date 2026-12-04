@@ -120,7 +120,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Unlock Section Message</label>
 <textarea id="unlockMessage" maxlength="500" placeholder="Write an attractive message for users..."></textarea>
 
-<p class="note">শুধু Special Reward বাটন থেকে দেখা Reward বিজ্ঞাপন এখানে গণনা হবে। Automatic বিজ্ঞাপন এবং ভিডিও Unlock-এর বিজ্ঞাপন এই Reward-এ যোগ হবে না। এই Reward-এর আগের নিয়ম অপরিবর্তিত থাকবে।</p>
 
 <hr>
 
@@ -144,7 +143,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Referral Instructions</label>
 <textarea id="referralInstructions" maxlength="2000" placeholder="১. Referral Link কপি করো।&#10;২. বন্ধুদের সঙ্গে শেয়ার করো।&#10;৩. তারা লিংক দিয়ে Start করলেই Credit যোগ হবে।"></textarea>
 
-<p class="note">নতুন ব্যবহারকারী Referral Link দিয়ে প্রথমবার Bot Start করলে Referrer Credit পাবে। একই ব্যবহারকারীর জন্য একবারের বেশি Reward দেওয়া হবে না। নিজের Referral Link দিয়ে নিজেকে Referral করা যাবে না।</p>
 
 <hr>
 
@@ -156,7 +154,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Monetag Zone ID</label>
 <input id="monetagZoneId" value="11846657" readonly>
 
-<p class="note">Monetag Zone ID: 11846657</p>
 
 <div class="setting-group">
 <h4>1️⃣ In-App Interstitial</h4>
@@ -179,7 +176,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Capping Window (Hours)</label>
 <input id="inAppCappingHours" type="number" min="1" max="24" value="2">
 
-<p class="note">এই সেটিংস শুধু Automatic In-App Interstitial বিজ্ঞাপনের জন্য। এগুলো Video Unlock বা Special Reward-এর বিজ্ঞাপনে যোগ হবে না।</p>
 </div>
 
 <div class="setting-group">
@@ -194,7 +190,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Default Ads Required Per Video</label>
 <input id="defaultAds" type="number" min="1" max="100" value="2">
 
-<p class="note">ভিডিও Unlock করার সময় নির্ধারিত সংখ্যক Rewarded Interstitial বিজ্ঞাপন দেখানো হবে। ইউজার প্রতিবার Watch Ads চেপে একটি করে বিজ্ঞাপন দেখবে, এবং প্রতিটি বিজ্ঞাপনের ৫ সেকেন্ডের Countdown শেষ হলে বিজ্ঞাপন গণনা হবে। প্রতিটি ভিডিওর আলাদা Ads Required সেটিংস থাকলে সেটিই কার্যকর হবে।</p>
 </div>
 
 <div class="setting-group">
@@ -224,7 +219,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <option value="false">Disabled</option>
 </select>
 
-<p class="note">Referral বাটনে ক্লিক করলে Popup আগে আসবে, এরপর Referral Page খুলবে। Video Unlock-এ Popup প্রতি দ্বিতীয় বিজ্ঞাপনে আসবে (১ম বারে নয়, ২য় বারে হ্যাঁ, ৩য় বারে নয়, ৪র্থ বারে হ্যাঁ, এভাবে চলবে)। Popup নিজে থেকে কোনো Credit, Video Unlock বা Special Reward দেবে না।</p>
 </div>
 
 <button onclick="saveSettings()">Save All Settings</button>
@@ -236,7 +230,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Categories (one per line: category-id | Category Name)</label>
 <textarea id="categories" placeholder="premium | Premium&#10;classic | Classic"></textarea>
 
-<p class="note">প্রতিটি ক্যাটাগরি আলাদা লাইনে লিখবে। যেমন: trending | Trending। সেভ করার পর Add / Edit Video-এর Category তালিকাতেও নতুন ক্যাটাগরি দেখা যাবে।</p>
 
 <button onclick="saveCategories()">Save Categories</button>
 </div>
@@ -290,15 +283,12 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <button class="secondary" onclick="loadNotifications()">Refresh</button>
 <button class="danger" onclick="clearFinishedNotifications()">🧹 Clear Finished</button>
 </div>
-<p class="note" style="margin-top:10px">ভিডিও যোগ বা এডিট করলে নোটিফিকেশন ব্যাকগ্রাউন্ডে যায়। এখানে দেখা যাবে কতজনকে পাঠানো হলো আর কতজনকে হলো না।</p>
 <div id="notificationList" class="muted">Loading...</div>
 </div>
 
 <div class="panel">
 <h3>🧹 Blocked Users Cleanup</h3>
 <p class="note" style="margin-top:0">যারা বট ব্লক করেছে তাদের সংখ্যা এখন: <b id="blockedCount">0</b></p>
-<p class="note">এই বাটন চাপলে ওই সব ইউজারের সম্পূর্ণ ডাটা (ক্রেডিট, রেফারেল, প্রগ্রেস সহ) Firebase থেকে মুছে যাবে। তারা আবার বট Start করলে একদম নতুন ইউজারের মতো স্বাগতম পাবে। যার রেফারেল লিংক দিয়ে ঢুকবে, সে আবার নির্ধারিত ক্রেডিট পাবে। মোছা ডাটা ফেরত আনা যায় না।</p>
-<p class="note">কে বট ব্লক করেছে তা জানা যায় নোটিফিকেশন বা Broadcast পাঠানোর সময়। তাই আগে একটা নোটিফিকেশন বা Broadcast পাঠিয়ে নাও, তারপর এখানে এসে মুছো।</p>
 <button class="danger" onclick="deleteBlockedUsers()">🗑 Delete Blocked Users' Data</button>
 <div id="cleanupStatus" style="font-size:13px;margin-top:10px;color:#ffb47c"></div>
 </div>
