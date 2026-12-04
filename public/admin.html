@@ -154,6 +154,9 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Monetag Zone ID</label>
 <input id="monetagZoneId" value="11846657" readonly>
 
+<label>Monetag Direct Link URL (প্রথম Watch Ads ক্লিকে খুলবে)</label>
+<input id="directLinkUrl" type="url" placeholder="https://...">
+
 
 <div class="setting-group">
 <h4>1️⃣ In-App Interstitial</h4>
@@ -432,6 +435,7 @@ async function loadSettings(){
  document.getElementById("referralInstructions").value=s.referral?.instructions||"১. Referral Link কপি করো।\n২. বন্ধুদের সঙ্গে শেয়ার করো।\n৩. তারা লিংক দিয়ে Start করলেই Credit যোগ হবে।";
 
  document.getElementById("monetagZoneId").value="11846657";
+ document.getElementById("directLinkUrl").value=ads.directLinkUrl||"";
 
  document.getElementById("automaticAdsEnabled").value=String(ads.automaticAdsEnabled!==false);
  document.getElementById("autoFirstAdSeconds").value=ads.autoFirstAdSeconds??30;
@@ -466,6 +470,7 @@ async function saveSettings(){
  const capping=Number(document.getElementById("inAppCappingHours").value);
 
  const unlockUrl=document.getElementById("unlockUrl").value.trim();
+ const directLinkUrl=document.getElementById("directLinkUrl").value.trim();
  const unlockMessage=document.getElementById("unlockMessage").value.trim();
  const referralTitle=document.getElementById("referralTitle").value.trim();
  const referralMessage=document.getElementById("referralMessage").value.trim();
@@ -514,6 +519,15 @@ async function saveSettings(){
   }
  }
 
+ if(directLinkUrl){
+  try{
+   const parsedLink=new URL(directLinkUrl);
+   if(parsedLink.protocol!=="https:"&&parsedLink.protocol!=="http:") throw new Error();
+  }catch(e){
+   alert("Please enter a valid Direct Link URL");return;
+  }
+ }
+
  try{
   await api("/api/admin/settings",{
    method:"PUT",
@@ -543,6 +557,7 @@ async function saveSettings(){
     ads:{
      network:"monetag",
      monetagZoneId:"11846657",
+     directLinkUrl,
 
      automaticAdsEnabled:document.getElementById("automaticAdsEnabled").value==="true",
      autoFirstAdSeconds:firstDelay,
