@@ -208,6 +208,7 @@ let settings={},videos=[],rewardUrl="",rewardBusy=false,referralUrl="";
 let autoAdStarted=false,autoAdInitializing=false,autoAdRetryTimer=null,autoAdAttempts=0;
 let videoAdBusy=false,unlockBusy=false,currentPlayerUrl="",creditBalance=0;
 let popupBusy=false;
+let directLinkOpened=false;
 let videoProgress={};
 let toastTimer=null;
 let notificationVideoStarted=false;
@@ -320,6 +321,11 @@ function waitForMonetag(maxWait=30000){
 /* ADMIN AD SETTINGS */
 
 function getAdsSettings(){return settings.ads||{}}
+
+function getDirectLinkUrl(){
+  const url=String(getAdsSettings().directLinkUrl||"").trim();
+  return /^https?:\/\//i.test(url)?url:"";
+}
 
 function automaticAdsEnabled(){
   const ads=getAdsSettings();
@@ -1090,6 +1096,15 @@ async function startVideoAdsUnlock(videoId){
 
   if(!rewardedInterstitialEnabled()){
     showModal("Video Ads Disabled","Admin Panel থেকে Video Rewarded Interstitial বন্ধ রাখা হয়েছে।");
+    return;
+  }
+
+  // Mini App খোলার পর প্রথমবার Watch Ads চাপলে শুধু Direct Link খুলবে
+  const directLink=getDirectLinkUrl();
+  if(!directLinkOpened&&directLink){
+    directLinkOpened=true;
+    openExternal(directLink);
+    showToast("🔗 লিংক খোলা হয়েছে। এবার আবার বাটনে চাপো।");
     return;
   }
 
