@@ -65,7 +65,8 @@ const DEFAULT_SETTINGS = {
     rewardedPopupEnabled: true,
     popupOnReferral: true,
     popupOnVideoUnlock: true,
-    popupOnBonus: false
+    popupOnBonus: false,
+    directLinkUrl: ""
   },
 
   pagination: {
@@ -270,8 +271,25 @@ function buildVideoStartAppUrl(videoId) {
 
 /* Save Telegram user */
 
-async function saveTelegramUser(user, startParam = "") {
+const USER_SAVE_TTL_MS = 10 * 60 * 1000;
+const userSaveCache = new Map();
+
+async function saveTelegramUser(user, startParam = "", force = false) {
   if (!user || !user.id) throw new Error("Invalid Telegram user");
+
+  // Skip repeated Firebase read/write for the same user within a few minutes
+  const cacheKey = String(user.id);
+  const wantedParam = String(startParam || "").trim();
+  const cached = userSaveCache.get(cacheKey);
+
+  if (
+    !force &&
+    cached &&
+    Date.now() - cached.at < USER_SAVE_TTL_MS &&
+    (!wantedParam || wantedParam === cached.startParam)
+  ) {
+    return { isNewUser: false, startParam: cached.startParam, userData: {} };
+  }
 
   const userRef = db.ref(`users/${user.id}`);
   const snapshot = await userRef.once("value");
@@ -296,6 +314,9 @@ async function saveTelegramUser(user, startParam = "") {
     startParam: savedStartParam,
     blocked: false
   });
+
+  if (userSaveCache.size > 20000) userSaveCache.clear();
+  userSaveCache.set(cacheKey, { at: Date.now(), startParam: savedStartParam });
 
   return {
     isNewUser,
@@ -611,7 +632,7 @@ async function processTelegramUpdate(update) {
   const parts = text.split(/\s+/);
   const payload = parts[1] || "";
 
-  await saveTelegramUser(message.from, payload);
+  await saveTelegramUser(message.from, payload, true);
 
   if (/^ref_\d{1,20}$/.test(payload)) {
     const referralResult = await processReferral(
@@ -959,11 +980,56 @@ app.get("/health", (req, res) => {
   });
 });
 
+/* Short-lived caches to reduce Firebase downloads */
+
+const CACHE_MS = 30 * 1000;
+
+let settingsCache = { at: 0, value: null };
+let videosCache = { at: 0, list: null };
+
+async function getSettingsSnap() {
+  const now = Date.now();
+
+  if (!settingsCache.value || now - settingsCache.at > CACHE_MS) {
+    const snap = await db.ref("settings").once("value");
+    settingsCache = { at: now, value: snap.val() || {} };
+  }
+
+  const value = settingsCache.value;
+  return { val: () => value };
+}
+
+async function getPublicVideos() {
+  const now = Date.now();
+
+  if (!videosCache.list || now - videosCache.at > CACHE_MS) {
+    const snapshot = await db.ref("videos")
+      .orderByChild("createdAt")
+      .once("value");
+
+    const list = [];
+
+    snapshot.forEach(child => {
+      const video = child.val();
+
+      if (video && video.enabled !== false) {
+        const { videoUrl, ...publicVideo } = video;
+        list.push({ id: child.key, ...publicVideo });
+      }
+    });
+
+    list.reverse();
+    videosCache = { at: now, list };
+  }
+
+  return videosCache.list;
+}
+
 /* Public settings */
 
 app.get("/api/settings", requireFirebase, async (req, res) => {
   try {
-    const snapshot = await db.ref("settings").once("value");
+    const snapshot = await getSettingsSnap();
     const settings = mergeSettings(snapshot.val() || {});
 
     settings.reward.unlockUrl = "";
@@ -1001,36 +1067,19 @@ app.get("/api/videos", requireFirebase, async (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const category = String(req.query.category || "all");
 
-    const snapshot = await db.ref("videos")
-      .orderByChild("createdAt")
-      .once("value");
-
-    let videos = [];
-
-    snapshot.forEach(child => {
-      const video = child.val();
-
-      if (video && video.enabled !== false) {
-        const { videoUrl, ...publicVideo } = video;
-        videos.push({ id: child.key, ...publicVideo });
-      }
-    });
-
-    videos.reverse();
+    let videos = await getPublicVideos();
 
     if (category !== "all") {
       videos = videos.filter(video => video.categoryId === category);
     }
 
-    const settingsSnap = await db
-      .ref("settings/pagination/videosPerPage")
-      .once("value");
+    const settingsSnap = await getSettingsSnap();
 
     const perPage = Math.max(
       1,
       Math.min(
         50,
-        Number(settingsSnap.val()) ||
+        Number((settingsSnap.val().pagination || {}).videosPerPage) ||
         DEFAULT_SETTINGS.pagination.videosPerPage
       )
     );
@@ -1076,7 +1125,7 @@ app.post(
 
       const [videoSnap, settingsSnap, progressSnap] = await Promise.all([
         db.ref(`videos/${videoId}`).once("value"),
-        db.ref("settings").once("value"),
+        getSettingsSnap(),
         db.ref(`users/${user.id}/videoAdProgress/${videoId}`).once("value")
       ]);
 
@@ -1196,7 +1245,7 @@ app.post(
       const [sessionSnap, videoSnap, settingsSnap] = await Promise.all([
         sessionRef.once("value"),
         db.ref(`videos/${videoId}`).once("value"),
-        db.ref("settings").once("value")
+        getSettingsSnap()
       ]);
 
       if (!sessionSnap.exists()) {
@@ -1616,7 +1665,7 @@ app.get(
       await saveTelegramUser(user);
 
       const [settingsSnap, userSnap] = await Promise.all([
-        db.ref("settings").once("value"),
+        getSettingsSnap(),
         db.ref(`users/${user.id}`).once("value")
       ]);
 
@@ -1650,7 +1699,7 @@ app.post(
       await saveTelegramUser(user);
 
       const [settingsSnap, userSnap] = await Promise.all([
-        db.ref("settings").once("value"),
+        getSettingsSnap(),
         db.ref(`users/${user.id}`).once("value")
       ]);
 
@@ -2072,6 +2121,32 @@ app.put(
           });
         }
 
+        const directLinkUrl = incoming.directLinkUrl !== undefined
+          ? String(incoming.directLinkUrl).trim()
+          : String(current.directLinkUrl || "");
+
+        if (directLinkUrl) {
+          let validLink = directLinkUrl.length <= 1000;
+
+          try {
+            const parsedLink = new URL(directLinkUrl);
+
+            validLink = validLink && (
+              parsedLink.protocol === "https:" ||
+              parsedLink.protocol === "http:"
+            );
+          } catch {
+            validLink = false;
+          }
+
+          if (!validLink) {
+            return res.status(400).json({
+              success: false,
+              error: "Direct Link URL must be a valid HTTP or HTTPS URL"
+            });
+          }
+        }
+
         function toBoolean(value, fallback) {
           if (value === undefined || value === null) return fallback;
 
@@ -2092,6 +2167,8 @@ app.put(
 
           network: "monetag",
           monetagZoneId: MONETAG_ZONE_ID,
+
+          directLinkUrl,
 
           automaticAdsEnabled: toBoolean(
             incoming.automaticAdsEnabled,
@@ -2133,6 +2210,7 @@ app.put(
       }
 
       await db.ref("settings").update(updates);
+      settingsCache.value = null;
 
       res.json({
         success: true,
@@ -2305,6 +2383,7 @@ async function runNotificationJob(job, video, options) {
 
         if (isBlockedError(error.message)) {
           job.blocked++;
+          userSaveCache.delete(String(id));
           db.ref(`users/${id}`).update({ blocked: true }).catch(() => {});
         } else {
           job.otherFailed++;
@@ -2612,6 +2691,7 @@ app.post(
       };
 
       await videoRef.set(video);
+      videosCache.list = null;
 
       let notificationJobId = "";
 
@@ -2694,6 +2774,7 @@ app.put(
       }
 
       await ref.update(updates);
+      videosCache.list = null;
 
       // Notify users again after an edit: same title + thumbnail, no extra text
       let notificationJobId = "";
@@ -2736,6 +2817,7 @@ app.delete(
   async (req, res) => {
     try {
       await db.ref(`videos/${req.params.id}`).remove();
+      videosCache.list = null;
 
       res.json({ success: true, message: "Video deleted" });
     } catch (error) {
@@ -2842,6 +2924,8 @@ app.delete(
         await db.ref().update(updates);
       }
 
+      blockedIds.forEach(id => userSaveCache.delete(String(id)));
+
       console.log(`Blocked users deleted: ${blockedIds.length}`);
 
       res.json({ success: true, deleted: blockedIds.length });
@@ -2893,6 +2977,7 @@ app.post(
             failed++;
 
             if (isBlockedError(result.reason && result.reason.message)) {
+              userSaveCache.delete(String(batch[index]));
               db.ref(`users/${batch[index]}`)
                 .update({ blocked: true })
                 .catch(() => {});
