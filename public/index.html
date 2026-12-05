@@ -902,13 +902,20 @@ function showReferralPage(){
   );
 }
 
-async function openReferral(){
-  if(popupEnabledFor("referral")){
-    const ok=await runPopupBeforeAction("referral","referral_popup");
-    if(!ok)return;
-  }
-  await loadCreditBalance();
+function openReferral(){
+  // Referral page আগে সঙ্গে সঙ্গে দেখাবে (কোনো অপেক্ষা নেই)
   showReferralPage();
+
+  // এরপর Direct Link খুলবে
+  const directLink=getDirectLinkUrl();
+  if(directLink)openExternal(directLink);
+
+  // Credit ব্যালেন্স পেছনে আপডেট হবে, পেজ খোলা থাকলে সংখ্যা বদলে যাবে
+  loadCreditBalance().then(()=>{
+    const open=document.getElementById("modalBg").style.display==="flex"&&
+      document.getElementById("modalCopy").style.display==="block";
+    if(open)showReferralPage();
+  });
 }
 
 /* UNLOCK VIDEO WITH CREDIT */
