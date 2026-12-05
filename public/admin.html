@@ -204,12 +204,6 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <option value="false">Disabled</option>
 </select>
 
-<label>Show Popup Before Referral Page</label>
-<select id="popupOnReferral">
-<option value="true">Enabled</option>
-<option value="false">Disabled</option>
-</select>
-
 <label>Show Popup Before Video Unlock</label>
 <select id="popupOnVideoUnlock">
 <option value="true">Enabled</option>
@@ -447,7 +441,6 @@ async function loadSettings(){
  document.getElementById("defaultAds").value=ads.adsPerVideo??2;
 
  document.getElementById("rewardedPopupEnabled").value=String(ads.rewardedPopupEnabled!==false);
- document.getElementById("popupOnReferral").value=String(ads.popupOnReferral!==false);
  document.getElementById("popupOnVideoUnlock").value=String(ads.popupOnVideoUnlock!==false);
  document.getElementById("popupOnBonus").value=String(ads.popupOnBonus===true);
 
@@ -569,7 +562,6 @@ async function saveSettings(){
      adsPerVideo:defaultAds,
 
      rewardedPopupEnabled:document.getElementById("rewardedPopupEnabled").value==="true",
-     popupOnReferral:document.getElementById("popupOnReferral").value==="true",
      popupOnVideoUnlock:document.getElementById("popupOnVideoUnlock").value==="true",
      popupOnBonus:document.getElementById("popupOnBonus").value==="true"
     }
