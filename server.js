@@ -999,6 +999,21 @@ async function getSettingsSnap() {
   return { val: () => value };
 }
 
+function recordVideoView(videoId, method) {
+  const field = method === "credits" ? "creditUnlocks" : "adUnlocks";
+  const base = db.ref(`videos/${videoId}`);
+
+  const increment = current => (Number(current) || 0) + 1;
+
+  base.child("views").transaction(increment).catch(error => {
+    console.error("View count error:", error.message);
+  });
+
+  base.child(field).transaction(increment).catch(error => {
+    console.error("View count error:", error.message);
+  });
+}
+
 async function getPublicVideos() {
   const now = Date.now();
 
@@ -1012,8 +1027,15 @@ async function getPublicVideos() {
     snapshot.forEach(child => {
       const video = child.val();
 
-      if (video && video.enabled !== false) {
-        const { videoUrl, ...publicVideo } = video;
+      if (video && video.title && video.enabled !== false) {
+        const {
+          videoUrl,
+          views,
+          adUnlocks,
+          creditUnlocks,
+          ...publicVideo
+        } = video;
+
         list.push({ id: child.key, ...publicVideo });
       }
     });
@@ -1449,6 +1471,8 @@ app.post(
       });
 
       if (responseResult.unlocked) {
+        recordVideoView(videoId, "ads");
+
         console.log(
           `Video unlocked: user=${user.id}, video=${videoId}`
         );
@@ -1576,6 +1600,8 @@ app.post(
         0,
         Number(transaction.snapshot.val()) || 0
       );
+
+      recordVideoView(videoId, "credits");
 
       console.log(
         `Credit video unlock: user=${user.id}, video=${videoId}, remaining=${remainingCredits}`
@@ -1850,6 +1876,11 @@ app.get(
       let totalReferrals = 0;
       let totalCredits = 0;
       let blockedUsers = 0;
+      let totalViews = 0;
+
+      videos.forEach(child => {
+        totalViews += Number((child.val() || {}).views) || 0;
+      });
 
       users.forEach(child => {
         const user = child.val() || {};
@@ -1863,6 +1894,7 @@ app.get(
         totalUsers: users.numChildren(),
         blockedUsers,
         totalVideos: videos.numChildren(),
+        totalViews,
         totalReferrals,
         totalCredits
       });
