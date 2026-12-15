@@ -83,6 +83,9 @@ button{font-family:inherit;cursor:pointer}
 .player-title{font-size:16px;margin:17px 0 8px;overflow-wrap:anywhere}
 .player-note{color:#999;font-size:12px;line-height:1.6}
 .player-download{display:block;width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;background:linear-gradient(100deg,#35b66b,#2a9457);color:#fff;font-weight:bold;font-size:14px}
+.player-embed{display:none;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
+.player-embed iframe{width:100%;height:100%;border:0}
+.player-open{display:none;width:100%;margin-top:14px;padding:13px;border-radius:10px;background:#2b2020;border:1px solid #654040;color:#fff;font-weight:bold;font-size:14px}
 .player-error{display:none;color:#ff7777;padding:15px;font-size:13px;line-height:1.6}
 
 /* NOTIFICATION VIDEO FOCUS VIEW */
@@ -174,9 +177,11 @@ button{font-family:inherit;cursor:pointer}
     <div class="player-heading">Premium Video Player</div>
   </div>
   <div class="player-content">
+    <div class="player-embed" id="playerEmbed"></div>
     <video id="videoPlayer" class="player-video" controls playsinline webkit-playsinline controlsList="noplaybackrate" disablePictureInPicture preload="metadata"></video>
     <button class="player-download" id="playerDownload" onclick="downloadCurrentVideo()">⬇ Download</button>
     <div class="player-error" id="playerError"></div>
+    <button class="player-open" id="playerOpenLink" onclick="openPlayerLinkExternally()">🔗 Open Link</button>
     <h3 class="player-title" id="playerTitle">Video</h3>
     <p class="player-note">ভিডিও দেখা শেষ হলে Back বাটনে ক্লিক করে ফিরে আসো।</p>
   </div>
@@ -967,23 +972,144 @@ async function unlockVideoWithCredit(videoId){
 
 /* VIDEO PLAYER */
 
-function openVideoPlayer(url,title){
-  if(!url){showModal("Video Error","ভিডিওর URL পাওয়া যায়নি।");return}
+/* VIDEO URL TYPES */
 
-  const player=document.getElementById("videoPlayer");
-  const screen=document.getElementById("playerScreen");
+let hlsInstance=null;
+
+function detectVideoType(url){
+  let u;
+  try{u=new URL(url)}catch(e){return {kind:"external"}}
+
+  const host=u.hostname.replace(/^www\./,"").toLowerCase();
+  const path=u.pathname.toLowerCase();
+
+  if(host==="t.me"||host==="telegram.me")return {kind:"telegram"};
+
+  if(host==="youtube.com"||host==="m.youtube.com"||host==="music.youtube.com"||host==="youtu.be"){
+    let id="";
+    if(host==="youtu.be")id=u.pathname.split("/")[1]||"";
+    else if(u.pathname==="/watch")id=u.searchParams.get("v")||"";
+    else{
+      const m=/^\/(embed|shorts|live)\/([^/?]+)/.exec(u.pathname);
+      if(m)id=m[2];
+    }
+    if(/^[\w-]{6,20}$/.test(id)){
+      return {kind:"embed",src:"https://www.youtube.com/embed/"+id+"?playsinline=1&rel=0"};
+    }
+    return {kind:"external"};
+  }
+
+  if(host==="vimeo.com"||host==="player.vimeo.com"){
+    const m=/(\d{6,})/.exec(u.pathname);
+    if(m)return {kind:"embed",src:"https://player.vimeo.com/video/"+m[1]};
+    return {kind:"external"};
+  }
+
+  if(host==="drive.google.com"){
+    const m=/\/file\/d\/([\w-]+)/.exec(u.pathname);
+    const id=m?m[1]:u.searchParams.get("id");
+    if(id&&/^[\w-]+$/.test(id)){
+      return {kind:"embed",src:"https://drive.google.com/file/d/"+id+"/preview"};
+    }
+    return {kind:"external"};
+  }
+
+  if(path.endsWith(".m3u8"))return {kind:"hls"};
+
+  // mp4, webm, বা অন্য যেকোনো সরাসরি ভিডিও লিংক
+  return {kind:"file"};
+}
+
+function loadHlsLibrary(){
+  return new Promise((resolve,reject)=>{
+    if(window.Hls){resolve(window.Hls);return}
+    const s=document.createElement("script");
+    s.src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
+    s.onload=()=>resolve(window.Hls);
+    s.onerror=()=>reject(new Error("HLS player load failed"));
+    document.head.appendChild(s);
+  });
+}
+
+function showPlayerFallback(message){
   const error=document.getElementById("playerError");
+  error.style.display="block";
+  error.textContent=message||"ভিডিওটি অ্যাপের ভেতরে চালানো যাচ্ছে না।";
+  document.getElementById("playerOpenLink").style.display="block";
+}
 
-  currentPlayerUrl=url;
-  error.style.display="none";
-  error.textContent="";
-  document.getElementById("playerTitle").textContent=title||"Premium Video";
+function playHls(player,url){
+  if(player.canPlayType("application/vnd.apple.mpegurl")){
+    player.src=url;
+    player.play().catch(()=>{});
+    return;
+  }
+
+  loadHlsLibrary().then(Hls=>{
+    if(currentPlayerUrl!==url)return;
+    if(!Hls||!Hls.isSupported())throw new Error("HLS not supported");
+
+    hlsInstance=new Hls();
+    hlsInstance.loadSource(url);
+    hlsInstance.attachMedia(player);
+    hlsInstance.on(Hls.Events.MANIFEST_PARSED,()=>player.play().catch(()=>{}));
+    hlsInstance.on(Hls.Events.ERROR,(event,data)=>{
+      if(data&&data.fatal)showPlayerFallback("ভিডিওটি চালানো যাচ্ছে না। নিচের বাটনে লিংকটি খোলো।");
+    });
+  }).catch(()=>{
+    if(currentPlayerUrl===url)showPlayerFallback("ভিডিওটি চালানো যাচ্ছে না। নিচের বাটনে লিংকটি খোলো।");
+  });
+}
+
+function resetPlayerSurfaces(){
+  const player=document.getElementById("videoPlayer");
+
+  if(hlsInstance){
+    try{hlsInstance.destroy()}catch(e){}
+    hlsInstance=null;
+  }
 
   player.pause();
   player.removeAttribute("src");
   player.load();
-  player.src=url;
-  player.load();
+  player.style.display="none";
+
+  const embed=document.getElementById("playerEmbed");
+  embed.innerHTML="";
+  embed.style.display="none";
+
+  document.getElementById("playerDownload").style.display="none";
+  document.getElementById("playerOpenLink").style.display="none";
+
+  const error=document.getElementById("playerError");
+  error.style.display="none";
+  error.textContent="";
+}
+
+function openPlayerLinkExternally(){
+  if(currentPlayerUrl)openExternal(currentPlayerUrl);
+}
+
+/* VIDEO PLAYER */
+
+function openVideoPlayer(url,title){
+  if(!url){showModal("Video Error","ভিডিওর URL পাওয়া যায়নি।");return}
+
+  const type=detectVideoType(url);
+
+  // Telegram লিংক Telegram-এর ভেতরেই খুলবে
+  if(type.kind==="telegram"){
+    hideModal();
+    openExternal(url);
+    return;
+  }
+
+  const player=document.getElementById("videoPlayer");
+  const screen=document.getElementById("playerScreen");
+
+  currentPlayerUrl=url;
+  resetPlayerSurfaces();
+  document.getElementById("playerTitle").textContent=title||"Premium Video";
 
   document.getElementById("homePage").style.display="none";
   screen.style.display="block";
@@ -993,15 +1119,32 @@ function openVideoPlayer(url,title){
     tg.BackButton.onClick(closeVideoPlayer);
   }
 
-  player.play().catch(()=>{});
+  if(type.kind==="embed"){
+    const frame=document.createElement("iframe");
+    frame.src=type.src;
+    frame.allow="autoplay; fullscreen; picture-in-picture; encrypted-media";
+    frame.allowFullscreen=true;
+    document.getElementById("playerEmbed").appendChild(frame);
+    document.getElementById("playerEmbed").style.display="block";
+    document.getElementById("playerOpenLink").style.display="block";
+  }else if(type.kind==="hls"){
+    player.style.display="block";
+    playHls(player,url);
+  }else if(type.kind==="file"){
+    player.style.display="block";
+    document.getElementById("playerDownload").style.display="block";
+    player.src=url;
+    player.load();
+    player.play().catch(()=>{});
+  }else{
+    showPlayerFallback("এই লিংকটি অ্যাপের ভেতরে চালানো যাবে না। নিচের বাটনে লিংকটি খোলো।");
+  }
+
   window.scrollTo(0,0);
 }
 
 function closeVideoPlayer(){
-  const player=document.getElementById("videoPlayer");
-  player.pause();
-  player.removeAttribute("src");
-  player.load();
+  resetPlayerSurfaces();
   currentPlayerUrl="";
 
   document.getElementById("playerScreen").style.display="none";
@@ -1011,9 +1154,10 @@ function closeVideoPlayer(){
 }
 
 document.getElementById("videoPlayer").addEventListener("error",()=>{
-  const error=document.getElementById("playerError");
-  error.style.display="block";
-  error.textContent="ভিডিওটি চালানো যাচ্ছে না। Admin Panel-এ Video URL পরীক্ষা করো। সরাসরি MP4 বা সমর্থিত ভিডিও URL ব্যবহার করো।";
+  const player=document.getElementById("videoPlayer");
+  // রিসেটের সময় আসা খালি-সোর্স এরর উপেক্ষা করবে
+  if(!currentPlayerUrl||!player.getAttribute("src"))return;
+  showPlayerFallback("ভিডিওটি চালানো যাচ্ছে না। নিচের বাটনে লিংকটি খুলে দেখো।");
 });
 
 function getDownloadFileName(url,title){
