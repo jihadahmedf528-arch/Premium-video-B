@@ -85,6 +85,7 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
  <div class="stat">Active Users<strong id="activeUsers">0</strong></div>
  <div class="stat">Blocked Bot Users<strong id="blockedUsers">0</strong></div>
  <div class="stat">Total Videos<strong id="totalVideos">0</strong></div>
+ <div class="stat">Total Video Views<strong id="totalViews">0</strong></div>
  <div class="stat">Total Referrals<strong id="totalReferrals">0</strong></div>
  <div class="stat">User Credits<strong id="totalCredits">0</strong></div>
 </div>
@@ -402,6 +403,7 @@ async function loadDashboard(){
  document.getElementById("activeUsers").textContent=Math.max(0,(d.totalUsers||0)-(d.blockedUsers||0));
  document.getElementById("blockedCount").textContent=d.blockedUsers||0;
  document.getElementById("totalVideos").textContent=d.totalVideos||0;
+ document.getElementById("totalViews").textContent=d.totalViews||0;
  document.getElementById("totalReferrals").textContent=d.totalReferrals||0;
  document.getElementById("totalCredits").textContent=d.totalCredits||0;
 }
@@ -646,7 +648,7 @@ async function loadVideos(){
    title.textContent=v.title||"Untitled";
 
    const meta=document.createElement("small");
-   meta.textContent=(v.categoryId||"")+" • "+(v.adsRequired||2)+" Ads";
+   meta.textContent=(v.categoryId||"")+" • "+(v.adsRequired||2)+" Ads • 👁 "+(v.views||0)+" Views (Ads "+(v.adUnlocks||0)+" • Credit "+(v.creditUnlocks||0)+")";
 
    info.append(title,meta);
 
