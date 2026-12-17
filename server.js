@@ -1372,7 +1372,11 @@ app.post(
         `users/${user.id}/videoAdProgress/${videoId}`
       );
 
+      let createdEvent = false;
+
       const progressResult = await progressRef.transaction(current => {
+        createdEvent = false;
+
         current = current || {};
         current.sessions = current.sessions || {};
 
@@ -1401,6 +1405,7 @@ app.post(
         };
 
         current.sessions[sessionId] = event;
+        createdEvent = true;
 
         for (const [id, savedEvent] of Object.entries(current.sessions)) {
           if (
@@ -1471,7 +1476,8 @@ app.post(
       });
 
       if (responseResult.unlocked) {
-        recordVideoView(videoId, "ads");
+        // Only the request that really created this unlock counts the view
+        if (createdEvent) recordVideoView(videoId, "ads");
 
         console.log(
           `Video unlocked: user=${user.id}, video=${videoId}`
