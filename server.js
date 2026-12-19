@@ -2948,7 +2948,7 @@ app.post(
 /* Home route */
 
 app.get("/", (req, res) => {
-  res.send("Premium Video Backend is running");
+  res.redirect("/index.html");
 });
 
 /* Telegram Webhook (Vercel) */
