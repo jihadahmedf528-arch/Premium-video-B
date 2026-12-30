@@ -258,6 +258,10 @@ hr{border:0;border-top:1px solid #382626;margin:18px 0}
 <label>Ads Required for this Video</label>
 <input id="videoAds" type="number" min="1" max="100" value="2">
 
+<label id="notifyEditBox" style="display:none;align-items:center;gap:8px;margin:4px 0 14px;font-size:13px;color:#fff">
+<input type="checkbox" id="notifyOnEdit" style="width:auto;margin:0"> এডিটের পর ইউজারদের নোটিফিকেশন পাঠাও
+</label>
+
 <div class="row">
 <button onclick="saveVideo()">Save Video</button>
 <button class="secondary" onclick="clearVideo()">Clear</button>
@@ -685,6 +689,9 @@ function editVideo(v){
 
  document.getElementById("videoAds").value=v.adsRequired||2;
 
+ document.getElementById("notifyOnEdit").checked=false;
+ document.getElementById("notifyEditBox").style.display="flex";
+
  window.scrollTo({
   top:document.getElementById("videoTitle").offsetTop-30,
   behavior:"smooth"
@@ -697,6 +704,9 @@ function clearVideo(){
  });
 
  document.getElementById("videoAds").value=2;
+
+ document.getElementById("notifyOnEdit").checked=false;
+ document.getElementById("notifyEditBox").style.display="none";
 
  const select=document.getElementById("videoCategory");
  const premiumExists=Array.from(select.options).some(o=>o.value==="premium");
@@ -715,6 +725,8 @@ async function saveVideo(){
   categoryId:document.getElementById("videoCategory").value,
   adsRequired:Number(document.getElementById("videoAds").value)
  };
+
+ if(id) body.notify=document.getElementById("notifyOnEdit").checked;
 
  if(!body.title||!body.thumbnail||!body.videoUrl){
   alert("Title, Thumbnail and Video URL are required");return;
