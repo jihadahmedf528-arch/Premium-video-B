@@ -1,22 +1,10 @@
 const express = require("express");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
-const { waitUntil } = require("@vercel/functions");
 
 const app = express();
 app.use(express.json({ limit: "2mb" }));
-
-// Vercel serves the /public folder automatically.
-// Keep the function alive a few seconds after each response so small
-// background tasks (view counters, referral notices) can finish.
-app.use((req, res, next) => {
-  waitUntil(
-    new Promise(resolve =>
-      res.once("close", () => setTimeout(resolve, 3000))
-    )
-  );
-  next();
-});
+app.use(express.static("public"));
 
 const PORT = process.env.PORT || 3000;
 const BOT_TOKEN = process.env.BOT_TOKEN || "";
@@ -24,11 +12,11 @@ const ADMIN_KEY = process.env.ADMIN_KEY || "";
 const DATABASE_URL = process.env.FIREBASE_DATABASE_URL || "";
 const WEB_APP_URL = process.env.WEB_APP_URL || "";
 const VIDEO_BOT_USERNAME = process.env.VIDEO_BOT_USERNAME || "";
-const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 
 const MONETAG_ZONE_ID = "11846657";
 const MIN_REWARDED_AD_MS = 10000;
 const VIDEO_AD_MIN_MS = 5000;
+const PENDING_UNLOCK_MS = 10 * 60 * 1000;
 const VIDEO_AD_SESSION_LIFETIME = 30 * 60 * 1000;
 
 let db;
@@ -110,12 +98,10 @@ function initializeFirebase() {
         serviceAccount.private_key.replace(/\\n/g, "\n");
     }
 
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-        databaseURL: DATABASE_URL
-      });
-    }
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: DATABASE_URL
+    });
 
     db = admin.database();
     firebaseReady = true;
@@ -234,6 +220,38 @@ async function telegramRequest(method, body) {
   }
 
   return result.result;
+}
+
+/* Telegram Long Polling */
+
+let pollingRunning = false;
+let pollingOffset = 0;
+
+async function telegramGetUpdates() {
+  if (!BOT_TOKEN) throw new Error("BOT_TOKEN is missing");
+
+  const response = await fetch(
+    `https://api.telegram.org/bot${BOT_TOKEN}/getUpdates`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offset: pollingOffset,
+        timeout: 25,
+        allowed_updates: ["message"]
+      })
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.ok) {
+    throw new Error(
+      result.description || `Telegram polling error (${response.status})`
+    );
+  }
+
+  return result.result || [];
 }
 
 /* Video Mini App startapp Deep Link */
@@ -732,6 +750,58 @@ async function processTelegramUpdate(update) {
   }
 }
 
+/* Start Telegram Polling */
+
+async function startTelegramPolling() {
+  if (pollingRunning) return;
+
+  if (!BOT_TOKEN) {
+    console.error("Polling stopped: BOT_TOKEN is missing");
+    return;
+  }
+
+  if (!firebaseReady) {
+    console.error("Polling stopped: Firebase is not connected");
+    return;
+  }
+
+  pollingRunning = true;
+
+  try {
+    await telegramRequest("deleteWebhook", {
+      drop_pending_updates: false
+    });
+
+    console.log("Old Telegram webhook removed");
+    console.log("Telegram Polling started");
+
+    while (pollingRunning) {
+      try {
+        const updates = await telegramGetUpdates();
+
+        for (const update of updates) {
+          try {
+            await processTelegramUpdate(update);
+          } catch (error) {
+            console.error(
+              `Telegram update processing failed: update=${update.update_id}, reason=${error.message}`
+            );
+          }
+
+          pollingOffset = Number(update.update_id) + 1;
+        }
+      } catch (error) {
+        console.error("Telegram polling error:", error.message);
+
+        await new Promise(resolve => setTimeout(resolve, 5000));
+      }
+    }
+  } catch (error) {
+    console.error("Could not start Telegram Polling:", error.message);
+    pollingRunning = false;
+  }
+}
+
 /* Settings */
 
 function mergeSettings(saved = {}) {
@@ -1110,6 +1180,28 @@ app.post(
       const required = getVideoAdsRequired(video, settings);
       const progress = progressSnap.val() || {};
 
+      // The ads were already completed but the video did not open: open it now
+      const pendingRef = db.ref(
+        `users/${user.id}/pendingUnlocks/${videoId}`
+      );
+      const pendingSnap = await pendingRef.once("value");
+      const pendingUnlock = pendingSnap.val();
+
+      if (pendingUnlock && Number(pendingUnlock.expiresAt) > Date.now()) {
+        await pendingRef.remove();
+
+        return res.json({
+          success: true,
+          unlocked: true,
+          videoId,
+          completed: required,
+          required,
+          remaining: 0,
+          videoUrl: video.videoUrl,
+          message: "Video already unlocked"
+        });
+      }
+
       const completed = Math.max(
         0,
         Number(progress.completed) || 0
@@ -1408,7 +1500,15 @@ app.post(
 
       if (responseResult.unlocked) {
         // Only the request that really created this unlock counts the view
-        if (createdEvent) recordVideoView(videoId, "ads");
+        if (createdEvent) {
+          recordVideoView(videoId, "ads");
+
+          await db.ref(`users/${user.id}/pendingUnlocks/${videoId}`).set({
+            at: Date.now(),
+            expiresAt: Date.now() + PENDING_UNLOCK_MS,
+            via: "ads"
+          });
+        }
 
         console.log(
           `Video unlocked: user=${user.id}, video=${videoId}`
@@ -1433,6 +1533,34 @@ app.post(
         success: false,
         error: "Could not count video ad"
       });
+    }
+  }
+);
+
+/* The app confirms that the unlocked video was opened */
+
+app.post(
+  "/api/video/opened",
+  requireFirebase,
+  requireTelegramUser,
+  async (req, res) => {
+    try {
+      const videoId = String(req.body?.videoId || "").trim();
+
+      if (!/^[a-zA-Z0-9_-]{1,150}$/.test(videoId)) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid video ID"
+        });
+      }
+
+      await db
+        .ref(`users/${req.telegramUser.id}/pendingUnlocks/${videoId}`)
+        .remove();
+
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ success: false, error: "Could not update unlock" });
     }
   }
 );
@@ -1501,6 +1629,25 @@ app.post(
         });
       }
 
+      // A paid unlock that did not open yet: open it again without charging
+      const pendingRef = db.ref(
+        `users/${user.id}/pendingUnlocks/${videoId}`
+      );
+      const pendingSnap = await pendingRef.once("value");
+      const pendingUnlock = pendingSnap.val();
+
+      if (pendingUnlock && Number(pendingUnlock.expiresAt) > Date.now()) {
+        await pendingRef.remove();
+
+        return res.json({
+          success: true,
+          unlocked: true,
+          videoId,
+          videoUrl: video.videoUrl,
+          message: "Video already unlocked"
+        });
+      }
+
       const creditRef = db.ref(`users/${user.id}/credits`);
 
       let deducted = false;
@@ -1539,6 +1686,12 @@ app.post(
       );
 
       recordVideoView(videoId, "credits");
+
+      await pendingRef.set({
+        at: Date.now(),
+        expiresAt: Date.now() + PENDING_UNLOCK_MS,
+        via: "credit"
+      });
 
       console.log(
         `Credit video unlock: user=${user.id}, video=${videoId}, remaining=${remainingCredits}`
@@ -2424,10 +2577,35 @@ function startNotificationJob(video, options = {}) {
       await saveNotificationJob(job);
     });
 
-  // Keep the serverless function alive until the job finishes
-  waitUntil(notificationQueue);
-
   return job;
+}
+
+async function markInterruptedNotificationJobs() {
+  if (!firebaseReady) return;
+
+  try {
+    const snap = await db.ref("notificationJobs")
+      .orderByChild("createdAt")
+      .limitToLast(50)
+      .once("value");
+
+    const updates = {};
+
+    snap.forEach(child => {
+      const job = child.val() || {};
+
+      if (job.status === "running" || job.status === "queued") {
+        updates[`${child.key}/status`] = "interrupted";
+        updates[`${child.key}/finishedAt`] = Date.now();
+      }
+    });
+
+    if (Object.keys(updates).length) {
+      await db.ref("notificationJobs").update(updates);
+    }
+  } catch (error) {
+    console.error("Notification job cleanup error:", error.message);
+  }
 }
 
 /* Admin: notification status */
@@ -2465,11 +2643,8 @@ app.get(
   }
 );
 
-// A job that has been "running" for over 10 minutes was cut off
 function isActiveNotificationJob(job) {
-  return job &&
-    (job.status === "running" || job.status === "queued") &&
-    Date.now() - (Number(job.createdAt) || 0) < 10 * 60 * 1000;
+  return job && (job.status === "running" || job.status === "queued");
 }
 
 /* Admin: delete one finished notification record */
@@ -2726,11 +2901,14 @@ app.put(
       // Notify users again after an edit: same title + thumbnail, no extra text
       let notificationJobId = "";
 
+      // Notification is sent only when the admin asks for it
+      const shouldNotify = req.body.notify === true;
+
       try {
         const latestSnap = await ref.once("value");
         const latest = latestSnap.val() || {};
 
-        if (latest.enabled !== false) {
+        if (shouldNotify && latest.enabled !== false) {
           const job = startNotificationJob(
             { id: req.params.id, ...latest },
             { titleOnly: true }
@@ -2948,67 +3126,27 @@ app.post(
 /* Home route */
 
 app.get("/", (req, res) => {
-  res.redirect("/index.html");
+  res.send("Premium Video Backend is running");
 });
 
-/* Telegram Webhook (Vercel) */
+/* Start server */
 
-let lastRecoveryAt = 0;
+app.listen(PORT, () => {
+  console.log(`Premium Video server running on port ${PORT}`);
 
-app.post("/api/webhook", requireFirebase, async (req, res) => {
-  const header = req.get("x-telegram-bot-api-secret-token") || "";
+  setTimeout(() => {
+    startTelegramPolling();
+  }, 2000);
 
-  if (!WEBHOOK_SECRET || !safeCompare(header, WEBHOOK_SECRET)) {
-    return res.sendStatus(401);
-  }
+  setTimeout(() => {
+    markInterruptedNotificationJobs();
+  }, 1000);
 
-  try {
-    await processTelegramUpdate(req.body);
-  } catch (error) {
-    console.error("Webhook update failed:", error.message);
-  }
+  setTimeout(() => {
+    recoverPendingReferralClaims();
+  }, 5000);
 
-  if (Date.now() - lastRecoveryAt > 60000) {
-    lastRecoveryAt = Date.now();
-    waitUntil(recoverPendingReferralClaims());
-  }
-
-  res.sendStatus(200);
+  setInterval(() => {
+    recoverPendingReferralClaims();
+  }, 60000);
 });
-
-/* One-time webhook setup: open /api/setup-webhook?key=ADMIN_KEY */
-
-app.get("/api/setup-webhook", async (req, res) => {
-  const key = String(req.query.key || "");
-
-  if (!ADMIN_KEY || !safeCompare(key, ADMIN_KEY)) {
-    return res.status(401).send("Unauthorized");
-  }
-
-  if (!BOT_TOKEN || !WEBHOOK_SECRET) {
-    return res.status(400).send("BOT_TOKEN or WEBHOOK_SECRET missing");
-  }
-
-  const host = req.get("x-forwarded-host") || req.get("host");
-
-  try {
-    await telegramRequest("setWebhook", {
-      url: `https://${host}/api/webhook`,
-      secret_token: WEBHOOK_SECRET,
-      allowed_updates: ["message"]
-    });
-
-    res.send(`Webhook set: https://${host}/api/webhook`);
-  } catch (error) {
-    res.status(500).send(error.message);
-  }
-});
-
-module.exports = app;
-
-// Local run only (Vercel uses the exported app)
-if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`Premium Video server running on port ${PORT}`);
-  });
-}
