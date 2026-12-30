@@ -955,7 +955,7 @@ async function unlockVideoWithCredit(videoId){
     if(!data.videoUrl)throw new Error("ভিডিওর URL পাওয়া যায়নি। Admin Panel-এ Video URL পরীক্ষা করো।");
 
     hideModal();
-    openVideoPlayer(data.videoUrl,video.title||"Premium Video");
+    openVideoPlayer(data.videoUrl,video.title||"Premium Video",videoId);
   }catch(e){
     console.error("Credit unlock error:",e);
     if(/not enough credits/i.test(e.message||"")){
@@ -1120,8 +1120,20 @@ function openPlayerLinkExternally(){
 
 /* VIDEO PLAYER */
 
-function openVideoPlayer(url,title){
+function markVideoOpened(videoId){
+  if(!videoId||!tg?.initData)return;
+  fetch(API+"/api/video/opened",{
+    method:"POST",
+    headers,
+    body:JSON.stringify({videoId:String(videoId)})
+  }).catch(()=>{});
+}
+
+function openVideoPlayer(url,title,videoId){
   if(!url){showModal("Video Error","ভিডিওর URL পাওয়া যায়নি।");return}
+
+  // সার্ভারকে জানাও যে আনলক করা ভিডিও খোলা হয়েছে
+  markVideoOpened(videoId);
 
   const type=detectVideoType(url);
 
@@ -1343,7 +1355,7 @@ async function continueVideoAdsUnlock(videoId,sessionPromise){
       }
       setVideoProgress(videoId,0,required);
       hideModal();
-      openVideoPlayer(sessionData.videoUrl,video.title||"Premium Video");
+      openVideoPlayer(sessionData.videoUrl,video.title||"Premium Video",videoId);
       return;
     }
 
@@ -1367,7 +1379,7 @@ async function continueVideoAdsUnlock(videoId,sessionPromise){
       }
       setVideoProgress(videoId,0,required);
       hideModal();
-      openVideoPlayer(countData.videoUrl,video.title||"Premium Video");
+      openVideoPlayer(countData.videoUrl,video.title||"Premium Video",videoId);
       return;
     }
 
