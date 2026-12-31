@@ -1135,6 +1135,10 @@ function openVideoPlayer(url,title,videoId){
   // সার্ভারকে জানাও যে আনলক করা ভিডিও খোলা হয়েছে
   markVideoOpened(videoId);
 
+  // https:// ছাড়া লিংক দিলে নিজে থেকে যোগ হবে
+  url=String(url).trim();
+  if(!/^[a-z][a-z0-9+.-]*:/i.test(url))url="https://"+url;
+
   const type=detectVideoType(url);
 
   // Telegram লিংক Telegram-এর ভেতরেই খুলবে
@@ -1355,6 +1359,7 @@ async function continueVideoAdsUnlock(videoId,sessionPromise){
       }
       setVideoProgress(videoId,0,required);
       hideModal();
+      showToast("✅ ভিডিও আনলক হয়েছে");
       openVideoPlayer(sessionData.videoUrl,video.title||"Premium Video",videoId);
       return;
     }
@@ -1379,6 +1384,7 @@ async function continueVideoAdsUnlock(videoId,sessionPromise){
       }
       setVideoProgress(videoId,0,required);
       hideModal();
+      showToast("✅ ভিডিও আনলক হয়েছে");
       openVideoPlayer(countData.videoUrl,video.title||"Premium Video",videoId);
       return;
     }
