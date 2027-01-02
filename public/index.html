@@ -16,7 +16,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-seri
 button{font-family:inherit;cursor:pointer}
 .container{max-width:600px;margin:auto;padding:15px}
 .header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 22px}
-.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand{display:flex;align-items:center;gap:10px;min-width:0
 .logo{width:43px;height:43px;border-radius:13px;background:linear-gradient(135deg,var(--red),var(--orange));display:grid;place-items:center;font-size:23px;flex-shrink:0}
 .brand h2{font-size:19px;margin:0}
 .brand small{color:var(--muted);font-size:11px}
@@ -206,7 +206,7 @@ const API="";
 const BOT_USERNAME="lexaadsbot";
 const MONETAG_ZONE_ID="11846657";
 const MIN_REWARDED_AD_MS=10000;
-const VIDEO_AD_MIN_MS=5000;
+const VIDEO_AD_MIN_MS=2000;
 
 let currentPage=1,totalPages=1,currentCategory="all";
 let settings={},videos=[],rewardUrl="",rewardBusy=false,referralUrl="";
@@ -985,7 +985,19 @@ function detectVideoType(url){
   const host=u.hostname.replace(/^www\./,"").toLowerCase();
   const path=u.pathname.toLowerCase();
 
-  if(host==="t.me"||host==="telegram.me")return {kind:"telegram"};
+  // Telegram বট/ফাইল-শেয়ারিং লিংক: Telegram-এর ভেতরে খুলবে, বট Start হলে ফাইল পাঠাবে
+  if(u.protocol==="tg:"){
+    const domain=u.searchParams.get("domain");
+    if(domain&&/^\w{3,}$/.test(domain)){
+      const start=u.searchParams.get("start");
+      return {kind:"telegram",url:"https://t.me/"+domain+(start?"?start="+encodeURIComponent(start):"")};
+    }
+    return {kind:"external"};
+  }
+
+  if(host==="t.me"||host==="telegram.me"){
+    return {kind:"telegram",url:"https://t.me"+u.pathname+u.search+u.hash};
+  }
 
   if(host==="youtube.com"||host==="m.youtube.com"||host==="music.youtube.com"||host==="youtu.be"){
     let id="";
@@ -1144,7 +1156,7 @@ function openVideoPlayer(url,title,videoId){
   // Telegram লিংক Telegram-এর ভেতরেই খুলবে
   if(type.kind==="telegram"){
     hideModal();
-    openExternal(url);
+    openExternal(type.url||url);
     return;
   }
 
